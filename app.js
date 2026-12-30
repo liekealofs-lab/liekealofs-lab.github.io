@@ -42,6 +42,15 @@ async function apiPatch(path, body) {
     return res.json();
 }
 
+  async function apiDelete(path) {
+    const res = await fetch(`${API_BASE}${path}`, { method: "DELETE" });
+
+    if (!res.ok) {
+      const message = await res.text();
+      throw new Error(`DELETE ${path}: ${res.status} - ${message}`);
+    }
+  }
+
 
 // ======================================================
 // DATA
@@ -791,7 +800,14 @@ function renderSkills(studentProgress) {
     details.innerHTML = `<summary>${category}</summary>`;
 
     skillList.forEach(skill => {
-      const prog = studentProgress.find(p => p.skillId === skill.id) || { score: 0, note: "" };
+      let prog = studentProgress.find(
+        p => String(p.skillId) === String(skill.id)
+      );
+
+      if (!prog) {
+        prog = { skillId: skill.id, score: 0, note: "" };
+        studentProgress.push(prog);
+      }
 
       const div = document.createElement("div");
       div.className = "skill-item";
@@ -857,13 +873,12 @@ function renderSkills(studentProgress) {
 
         saveBtn.addEventListener("click", async () => {
           await saveProgress(currentStudent.id, skill.id, prog.score, textarea.value);
-          const refreshed = await apiGet(`/progress/${currentStudent.id}`);
-          renderSkills(refreshed);
+          prog.note = textarea.value;
+          renderSkills(studentProgress);
         });
 
-        cancelBtn.addEventListener("click", async () => {
-          const refreshed = await apiGet(`/progress/${currentStudent.id}`);
-          renderSkills(refreshed);
+        cancelBtn.addEventListener("click", () => {
+          renderSkills(studentProgress);
         });
       });
 
@@ -916,13 +931,6 @@ async function saveNewStudent() {
 
         if (!newStudent || !newStudent.id) {
             throw new Error("De server heeft geen leerling-ID teruggegeven.");
-        }
-
-        for (const skill of skills) {
-            await apiPatch(`/skill_progress/${newStudent.id}/${skill.id}`, {
-                score: 0,
-                note: ""
-            });
         }
 
         alert("Leerling succesvol toegevoegd!");
@@ -978,7 +986,7 @@ async function deleteStudent(e) {
 
   if (!confirm("Weet je zeker dat je deze superspetter wilt verwijderen?")) return;
 
-  await apiPatch(`/students/${currentStudent.id}`, { deleted: true });
+  await apiDelete(`/students/${currentStudent.id}`);
 
   await loadAllData();
   showStudents(currentGroup);
