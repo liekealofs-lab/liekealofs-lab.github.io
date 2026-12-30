@@ -114,6 +114,7 @@ let studentName, studentGroupBadge, studentSticker;
 let editFirstname, editGroup;
 let skillsList, studentSearch;
 let headerTitle, toHome, backButton, addStudentButton;
+let exportExcelButton;
 let addStudentModal, newStudentName, newStudentGroup, saveStudentButton, cancelStudentButton;
 let editNameButton, editGroupButton, editStickerButton;
 let saveStudentEdit, deleteStudentBtn;
@@ -166,6 +167,7 @@ function cacheDOM() {
   toHome = document.getElementById("to-home");
   backButton = document.getElementById("back-button");
   addStudentButton = document.getElementById("add-student-button");
+  exportExcelButton = document.getElementById("export-excel-button");
   
 
   addStudentModal = document.getElementById("add-student-modal");
@@ -279,6 +281,7 @@ if (!stickerbookPage.classList.contains("hidden")) {
   });
 
   saveStudentButton.addEventListener("click", saveNewStudent);
+  exportExcelButton.addEventListener("click", exportAllProgressToExcel);
 
   // Student edit
   editNameButton.addEventListener("click", () => {
@@ -350,6 +353,163 @@ async function loadAllData() {
   students.sort((a, b) => a.firstname.localeCompare(b.firstname));
 
   skills = skillsData;
+}
+
+// ======================================================
+// EXPORT PROGRESS AND STICKERS TO EXCEL
+// ======================================================
+async function exportAllProgressToExcel() {
+  if (!window.XLSX) {
+    alert("De Excel-exportbibliotheek kon niet worden geladen. Controleer je internetverbinding en probeer het opnieuw.");
+    return;
+  }
+
+  exportExcelButton.disabled = true;
+  exportExcelButton.textContent = "Exporteren...";
+
+  try {
+    const studentData = await Promise.all(
+      students.map(async student => {
+        const [skillResult, stickerResult] = await Promise.allSettled([
+          apiGet(`/skill_progress/${student.id}`),
+          apiGet(`/sticker_progress/${student.id}`)
+        ]);
+
+        return {
+          student,
+          skillProgress: skillResult.status === "fulfilled"
+            ? { records: skillResult.value, error: false }
+            : { records: [], error: true },
+          stickerProgress: stickerResult.status === "fulfilled"
+            ? { records: stickerResult.value, error: false }
+            : { records: [], error: true }
+        };
+      })
+    );
+
+    const skillRows = [];
+    const stickerRows = [];
+    const summaryRows = [];
+
+    studentData.forEach(({ student, skillProgress, stickerProgress }) => {
+      let masteredSkills = 0;
+      let recordedSkills = 0;
+      let achievedStickers = 0;
+
+      skills.forEach(skill => {
+        const record = skillProgress.records.find(
+          item => String(item.skillId) === String(skill.id)
+        );
+        const hasScore = record && record.score !== null && record.score !== "" &&
+          Number.isFinite(Number(record.score));
+        const score = hasScore ? Number(record.score) : "";
+        const scoreLabels = ["Niet begonnen", "Met hulp", "Bijna", "Beheerst"];
+        const scoreLabel = hasScore && scoreLabels[score]
+          ? scoreLabels[score]
+          : "";
+
+        if (record) recordedSkills += 1;
+        if (score === 3) masteredSkills += 1;
+
+        const sticker = STICKERS.find(
+          item => Number(item.id) === Number(skill.stickerId)
+        );
+
+        skillRows.push({
+          Leerling: student.firstname,
+          Groep: student.group,
+          Sticker: skill.stickerName || sticker?.title || "",
+          Vaardigheid: skill.title,
+          Score: score,
+          Beoordeling: skillProgress.error
+            ? "Ophalen mislukt"
+            : record
+              ? scoreLabel || "Score onbekend"
+              : "Geen voortgangsrecord",
+          Notitie: record?.note || ""
+        });
+      });
+
+      STICKERS.forEach(sticker => {
+        const record = stickerProgress.records.find(
+          item => Number(item.stickerId) === Number(sticker.id)
+        );
+        const achieved = record?.achieved === true;
+
+        if (achieved) achievedStickers += 1;
+
+        stickerRows.push({
+          Leerling: student.firstname,
+          Groep: student.group,
+          Sticker: sticker.id,
+          Naam: sticker.title,
+          Behaald: stickerProgress.error
+            ? "Ophalen mislukt"
+            : achieved
+              ? "Ja"
+              : record
+                ? "Nee"
+                : "Geen voortgangsrecord"
+        });
+      });
+
+      summaryRows.push({
+        Leerling: student.firstname,
+        Groep: student.group,
+        "Beheerste vaardigheden": masteredSkills,
+        "Vaardigheden met voortgang": skillProgress.error
+          ? "Ophalen mislukt"
+          : `${recordedSkills} van ${skills.length}`,
+        "Behaalde stickers": stickerProgress.error
+          ? "Ophalen mislukt"
+          : `${achievedStickers} van ${STICKERS.length}`
+      });
+    });
+
+    const workbook = window.XLSX.utils.book_new();
+    const summarySheet = window.XLSX.utils.json_to_sheet(summaryRows, {
+      header: [
+        "Leerling",
+        "Groep",
+        "Beheerste vaardigheden",
+        "Vaardigheden met voortgang",
+        "Behaalde stickers"
+      ]
+    });
+    const skillsSheet = window.XLSX.utils.json_to_sheet(skillRows, {
+      header: [
+        "Leerling",
+        "Groep",
+        "Sticker",
+        "Vaardigheid",
+        "Score",
+        "Beoordeling",
+        "Notitie"
+      ]
+    });
+    const stickersSheet = window.XLSX.utils.json_to_sheet(stickerRows, {
+      header: ["Leerling", "Groep", "Sticker", "Naam", "Behaald"]
+    });
+
+    window.XLSX.utils.book_append_sheet(workbook, summarySheet, "Samenvatting");
+    window.XLSX.utils.book_append_sheet(workbook, skillsSheet, "Vaardigheden");
+    window.XLSX.utils.book_append_sheet(workbook, stickersSheet, "Stickers");
+
+    const today = new Date();
+    const date = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0")
+    ].join("-");
+
+    window.XLSX.writeFile(workbook, `SuperSpetters_voortgang_${date}.xlsx`);
+  } catch (error) {
+    console.error("Excel-export mislukt:", error);
+    alert("De Excel-export is mislukt. Probeer het later opnieuw.");
+  } finally {
+    exportExcelButton.disabled = false;
+    exportExcelButton.textContent = "📥 Excel export";
+  }
 }
 
 // ======================================================
