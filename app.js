@@ -322,12 +322,14 @@ function hideAll() {
 
 function showHome() {
   hideAll();
+  backButton.classList.add("hidden");
   headerTitle.textContent = "SuperSpetters";
   homePage.classList.remove("hidden");
 }
 
 function showGroups() {
   hideAll();
+  backButton.classList.remove("hidden");
   headerTitle.textContent = "SuperSpetters";
   groupsContainer.classList.remove("hidden");
   loadGroups();
@@ -335,6 +337,7 @@ function showGroups() {
 
 function showAgenda() {
   hideAll();
+  backButton.classList.remove("hidden");
   headerTitle.textContent = "Agenda";
   agendaPage.classList.remove("hidden");
   renderCalendar();
@@ -551,6 +554,7 @@ function loadGroups() {
 
 async function showStudents(group) {
     hideAll();
+  backButton.classList.remove("hidden");
     studentsContainer.classList.remove("hidden");
 
     currentGroup = group;
@@ -919,6 +923,7 @@ function filterStudents() {
 // ======================================================
   async function editStudent(student) {
   hideAll();
+  backButton.classList.remove("hidden");
   studentEdit.classList.remove("hidden");
   currentStudent = student;
 
@@ -1185,6 +1190,7 @@ function updateStickerCount() {
 // Stickerboek openen
 async function showStickerbook() {
   hideAll();
+  backButton.classList.remove("hidden");
 
   stickerbookPage.classList.remove("hidden");
   headerTitle.textContent = "Stickerboek";
